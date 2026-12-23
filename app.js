@@ -49,7 +49,8 @@ function stopSpeech() { window.speechSynthesis.cancel(); }
 function cleanWord(raw) { return raw.replace(/[^a-zA-Z-]/g, "").toLowerCase(); }
 
 function getCambridgeUrl(word) {
-  return "https://cambridge.org" + encodeURIComponent("詞典") + "/" + encodeURIComponent("英語-漢語-繁體") + "/" + encodeURIComponent(cleanWord(word));
+  const h = "https://cambridge.org";
+  return h + encodeURIComponent("詞典") + "/" + encodeURIComponent("英語-漢語-繁體") + "/" + encodeURIComponent(cleanWord(word));
 }
 
 function renderSelect() {
@@ -90,7 +91,6 @@ function loadArticle(idx) {
   });
   renderPanels();
 }
-
 function handleWordClick(token, el) {
   const clean = cleanWord(token);
   if (!clean) return;
@@ -216,5 +216,60 @@ async function runGemini() {
   }
 
   try {
+    const base = "https://googleapis.com";
+    const res = await fetch(base + encodeURIComponent(apiKey), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+    });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error.message);
+    let text = data.candidates[0].content.parts[0].text.trim().replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+    const parsed = JSON.parse(text);
+    parsed.id = "art-" + Date.now();
+    articles.unshift(parsed);
+    currentIndex = 0;
+    saveStorage(); renderSelect(); loadArticle(0); closeModal("aiModal");
+  } catch (err) {
+    alert("生成失敗：" + err.message);
+  } finally {
+    btn.disabled = false; btn.textContent = "開始生成";
+  }
+}
 
- 
+function deleteCurrentArticle() {
+  if (articles.length <= 1) { alert("至少需保留一篇範例文章！"); return; }
+  if (!confirm("確定刪除此文章？")) return;
+  articles.splice(currentIndex, 1);
+  currentIndex = 0;
+  saveStorage(); renderSelect(); loadArticle(0);
+}
+
+function exportData() {
+  const blob = new Blob([JSON.stringify({ articles, savedWords }, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "english-learning-backup.json";
+  a.click();
+}
+
+function importData(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const obj = JSON.parse(reader.result);
+      if (obj.articles) articles = obj.articles;
+      if (obj.savedWords) savedWords = obj.savedWords;
+      saveStorage(); renderSelect(); loadArticle(0);
+      alert("匯入成功！"); closeModal("settingsModal");
+    } catch { alert("檔案格式錯誤"); }
+  };
+  reader.readAsText(file);
+}
+
+window.speechSynthesis.onvoiceschanged = () => getUSVoice();
+renderSelect();
+loadArticle(0);
+
