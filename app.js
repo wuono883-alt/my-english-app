@@ -1,0 +1,218 @@
+const defaultArticle = {
+  id: "demo-1",
+  title: "The Power of Micro-Habits",
+  content: "Many people believe that transforming their lives requires massive effort. However, building small, consistent habits often leads to remarkable progress over time. When you focus on improving by just one percent each day, the compound effect works in your favor.",
+  translation: "許多人認為改變生活需要付出巨大的努力。然而，建立微小且持續的習慣，隨著時間推移往往能帶來顯著的進步。當你專注於每天只進步百分之一時，複利效應就會對你產生有利的影響。",
+  vocab: [
+    { word: "transform", pos: "v.", phonetic: "/trænsˈfɔːrm/", meaning: "徹底改變、轉變" },
+    { word: "consistent", pos: "adj.", phonetic: "/kənˈsɪs.tənt/", meaning: "持續的、一致的" },
+    { word: "remarkable", pos: "adj.", phonetic: "/rɪˈmɑːr.kə.bəl/", meaning: "非凡的、顯著的" },
+    { word: "compound", pos: "adj./n.", phonetic: "/ˈkɑːm.paʊnd/", meaning: "複合的；複利" }
+  ],
+  grammar: [
+    { sentence: "Many people believe that transforming their lives requires massive effort.", explanation: "【動名詞當主詞】transforming their lives 是動名詞片語當作主詞，視為單數，因此後面的動詞 requires 必須加上 s。" },
+    { sentence: "When you focus on improving by just one percent each day, the compound effect works in your favor.", explanation: "【介系詞後接 V-ing】focus on 後接動作需用動名詞 improving；in one's favor 意思是「對某人有利」。" }
+  ]
+};
+
+let articles = JSON.parse(localStorage.getItem("en_articles")) || [defaultArticle];
+let savedWords = JSON.parse(localStorage.getItem("en_saved_words")) || [];
+let currentIndex = 0;
+let currentSelectedWord = "";
+
+function saveStorage() {
+  localStorage.setItem("en_articles", JSON.stringify(articles));
+  localStorage.setItem("en_saved_words", JSON.stringify(savedWords));
+}
+
+function getUSVoice() {
+  const voices = window.speechSynthesis.getVoices();
+  return voices.find(v => v.lang === "en-US" && (v.name.includes("Natural") || v.name.includes("Samantha") || v.name.includes("Google")))
+    || voices.find(v => v.lang === "en-US")
+    || voices.find(v => v.lang.startsWith("en"));
+}
+
+function speakText(text) {
+  if (!text) return;
+  window.speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.lang = "en-US";
+  const voice = getUSVoice();
+  if (voice) utter.voice = voice;
+  utter.rate = parseFloat(document.getElementById("rateSelect").value) || 1.0;
+  window.speechSynthesis.speak(utter);
+}
+
+function speakFullArticle() { speakText(articles[currentIndex].content); }
+function togglePause() { window.speechSynthesis.paused ? window.speechSynthesis.resume() : window.speechSynthesis.pause(); }
+function stopSpeech() { window.speechSynthesis.cancel(); }
+function cleanWord(raw) { return raw.replace(/[^a-zA-Z-]/g, "").toLowerCase(); }
+
+function getCambridgeUrl(word) {
+  return "https://cambridge.org" + encodeURIComponent("詞典") + "/" + encodeURIComponent("英語-漢語-繁體") + "/" + encodeURIComponent(cleanWord(word));
+}
+
+function renderSelect() {
+  const sel = document.getElementById("articleSelect");
+  sel.innerHTML = articles.map((a, idx) => `<option value="${idx}">${a.title}</option>`).join("");
+  sel.value = currentIndex;
+}
+
+function loadArticle(idx) {
+  currentIndex = Number(idx);
+  const art = articles[currentIndex];
+  document.getElementById("articleTitle").textContent = art.title;
+  document.getElementById("articleTranslation").textContent = art.translation || "";
+  document.getElementById("articleTranslation").style.display = "none";
+  document.getElementById("wordBar").style.display = "none";
+
+  const sentences = art.content.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [art.content];
+  const container = document.getElementById("articleContent");
+  container.innerHTML = "";
+
+  sentences.forEach(s => {
+    const div = document.createElement("div");
+    div.className = "sentence";
+    const playBtn = document.createElement("span");
+    playBtn.className = "sentence-play";
+    playBtn.textContent = "🔊";
+    playBtn.onclick = () => speakText(s.trim());
+    div.appendChild(playBtn);
+
+    s.trim().split(/\s+/).forEach(token => {
+      const span = document.createElement("span");
+      span.className = "word";
+      span.textContent = token + " ";
+      span.onclick = () => handleWordClick(token, span);
+      div.appendChild(span);
+    });
+    container.appendChild(div);
+  });
+  renderPanels();
+}
+
+function handleWordClick(token, el) {
+  const clean = cleanWord(token);
+  if (!clean) return;
+  document.querySelectorAll(".word.highlight").forEach(w => w.classList.remove("highlight"));
+  el.classList.add("highlight");
+  currentSelectedWord = clean;
+  speakText(clean);
+  document.getElementById("selectedWordText").textContent = clean;
+  document.getElementById("cambridgeLink").href = getCambridgeUrl(clean);
+  document.getElementById("wordBar").style.display = "flex";
+}
+
+function saveClickedWord() {
+  if (!currentSelectedWord) return;
+  if (!savedWords.some(w => w.word.toLowerCase() === currentSelectedWord)) {
+    savedWords.unshift({ word: currentSelectedWord, pos: "", phonetic: "", meaning: "（點擊劍橋字典查看詳解）" });
+    saveStorage();
+    renderPanels();
+  }
+  alert("已加入生字本：" + currentSelectedWord);
+}
+
+function addToSaved(idx) {
+  const item = articles[currentIndex].vocab[idx];
+  if (!savedWords.some(w => w.word.toLowerCase() === item.word.toLowerCase())) {
+    savedWords.unshift(item);
+    saveStorage();
+    renderPanels();
+  }
+  alert("已收錄：" + item.word);
+}
+
+function removeSaved(idx) {
+  savedWords.splice(idx, 1);
+  saveStorage();
+  renderPanels();
+}
+
+function renderPanels() {
+  const art = articles[currentIndex];
+  document.getElementById("panelVocab").innerHTML = (art.vocab || []).map((v, i) => `
+    <div class="vocab-item">
+      <div class="vocab-header">
+        <div><span class="vocab-word">${v.word}</span> <span class="tag">${v.pos || ""}</span> <span style="color:var(--muted);font-size:0.85rem;">${v.phonetic || ""}</span></div>
+        <div style="display:flex;gap:4px;">
+          <button class="btn btn-sm" onclick="speakText('${v.word.replace(/'/g, "\\'")}')">🔊</button>
+          <a href="${getCambridgeUrl(v.word)}" target="_blank" rel="noopener" class="btn btn-sm">📘 劍橋</a>
+          <button class="btn btn-sm" onclick="addToSaved(${i})">⭐</button>
+        </div>
+      </div>
+      <div style="margin-top:4px;font-size:0.95rem;">${v.meaning}</div>
+    </div>`).join("") || "<p>尚無重點單字</p>";
+
+  document.getElementById("panelGrammar").innerHTML = (art.grammar || []).map(g => `
+    <div class="grammar-item">
+      <div style="font-weight:600;color:var(--primary);margin-bottom:4px;">
+        <span style="cursor:pointer;" onclick="speakText('${g.sentence.replace(/'/g, "\\'")}')">🔊</span> ${g.sentence}
+      </div>
+      <div style="font-size:0.92rem;color:#374151;">${g.explanation}</div>
+    </div>`).join("") || "<p>尚無文法解析</p>";
+
+  document.getElementById("panelSaved").innerHTML = savedWords.map((v, i) => `
+    <div class="vocab-item">
+      <div class="vocab-header">
+        <div><span class="vocab-word">${v.word}</span> <span class="tag">${v.pos || ""}</span></div>
+        <div style="display:flex;gap:4px;">
+          <button class="btn btn-sm" onclick="speakText('${v.word.replace(/'/g, "\\'")}')">🔊</button>
+          <a href="${getCambridgeUrl(v.word)}" target="_blank" rel="noopener" class="btn btn-sm">📘 劍橋</a>
+          <button class="btn btn-sm" onclick="removeSaved(${i})">✖</button>
+        </div>
+      </div>
+      <div style="margin-top:4px;font-size:0.9rem;color:var(--muted);">${v.meaning}</div>
+    </div>`).join("") || "<p>尚未收藏生字</p>";
+}
+
+function switchTab(tab) {
+  ["vocab", "grammar", "saved"].forEach(t => {
+    const cap = t.charAt(0).toUpperCase() + t.slice(1);
+    document.getElementById("panel" + cap).style.display = (t === tab) ? "block" : "none";
+    document.getElementById("tab" + cap).classList.toggle("active", t === tab);
+  });
+}
+
+function toggleTranslation() {
+  const el = document.getElementById("articleTranslation");
+  el.style.display = el.style.display === "none" ? "block" : "none";
+}
+
+function openModal(id) {
+  if (id === "settingsModal") document.getElementById("apiKeyInput").value = localStorage.getItem("gemini_api_key") || "";
+  document.getElementById(id).style.display = "flex";
+}
+function closeModal(id) { document.getElementById(id).style.display = "none"; }
+
+function saveApiKey() {
+  localStorage.setItem("gemini_api_key", document.getElementById("apiKeyInput").value.trim());
+  alert("Gemini API Key 已儲存！");
+  closeModal("settingsModal");
+}
+
+function toggleAiMode() {
+  const mode = document.getElementById("aiMode").value;
+  document.getElementById("generateInputs").style.display = mode === "generate" ? "block" : "none";
+  document.getElementById("analyzeInputs").style.display = mode === "analyze" ? "block" : "none";
+}
+
+async function runGemini() {
+  const apiKey = localStorage.getItem("gemini_api_key");
+  if (!apiKey) { alert("請先點擊右上角「設定」輸入 Gemini API Key！"); return; }
+  const mode = document.getElementById("aiMode").value;
+  const btn = document.getElementById("aiSubmitBtn");
+  btn.disabled = true; btn.textContent = "處理中...";
+
+  let prompt = "";
+  if (mode === "generate") {
+    const words = document.getElementById("targetWords").value.trim();
+    const topic = document.getElementById("articleTopic").value.trim() || "日常生活";
+    prompt = `請用美式英文寫一篇約 150-180 字的短文，主題為「${topic}」，融入目標單字：${words}。嚴格只回傳純 JSON（無 markdown 標記）：{"title":"英文標題","content":"英文短文","translation":"繁體中文翻譯","vocab":[{"word":"單字","pos":"詞性","phonetic":"音標","meaning":"繁體中文解釋"}],"grammar":[{"sentence":"重點句子","explanation":"繁體中文文法白話解析"}]}`;
+  } else {
+    const raw = document.getElementById("rawArticle").value.trim();
+    if (!raw) { alert("請貼上英文文章"); btn.disabled = false; btn.textContent = "開始生成"; return; }
+    prompt = `分析以下英文文章，挑出 5-8 個重點單字與 2-3 個核心文法句型，嚴格只回傳純 JSON（無 markdown 標記）：{"title":"英文標題","content":${JSON.stringify(raw)},"translation":"繁體中文翻譯","vocab":[{"word":"單字","pos":"詞性","phonetic":"音標","meaning":"繁體中文解釋"}],"grammar":[{"sentence":"重點句子","explanation":"繁體中文文法白話解析"}]}`;
+  }
+
+  try {
