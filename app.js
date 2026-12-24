@@ -216,7 +216,7 @@ async function runGemini() {
   }
 
   try {
-    const base = "https://googleapis.com";
+   const base = "https://googleapis.com" + "/v1beta/models/gemini-2.5-flash:generateContent?key=";
     const res = await fetch(base + encodeURIComponent(apiKey), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
