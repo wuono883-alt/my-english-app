@@ -116,7 +116,9 @@
     <div class="modal-content">
       <h3 style="margin-top:0;">⚙️ 設定與資料備份</h3>
       <input type="password" id="apiKeyInput" placeholder="貼上 AIzaSy 開頭的 Gemini API Key" />
-      <button class="btn btn-primary" onclick="saveApiKey()" style="width:100%; justify-content:center; margin-bottom:14px;">儲存金鑰</button>
+      <input type="text" id="supabaseUrlInput" placeholder="Supabase URL (例如 https://xxx.supabase.co)" />
+      <input type="password" id="supabaseKeyInput" placeholder="Supabase Anon Key" />
+      <button class="btn btn-primary" onclick="saveApiKey()" style="width:100%; justify-content:center; margin-bottom:14px;">儲存金鑰與設定</button>
       <div style="display:flex; gap:8px;">
         <button class="btn" style="flex:1; justify-content:center;" onclick="exportData()">📤 匯出備份</button>
         <label class="btn" style="flex:1; justify-content:center; margin:0; cursor:pointer;">📥 匯入備份
