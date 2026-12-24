@@ -19,6 +19,7 @@ const defaultArticle = {
 };
 
 let articles = JSON.parse(localStorage.getItem("en_articles")) || [defaultArticle];
+articles = articles.map(a => (a.id === "demo-1" && !Array.isArray(a.sentences)) ? defaultArticle : a);
 let savedWords = JSON.parse(localStorage.getItem("en_saved_words")) || [];
 let currentIndex = 0;
 let currentSelectedWord = "";
@@ -29,8 +30,13 @@ function getArticleSentences(art) {
     return art.sentences;
   }
   const raw = art.content || "";
-  const parts = raw.match(/[^.!?]+[.!?]+["']?|[^.!?]+$/g) || [raw];
-  return parts.map(s => ({ en: s.trim(), zh: "" })).filter(s => s.en);
+  const enParts = (raw.match(/[^.!?]+[.!?]+["']?|[^.!?]+$/g) || [raw]).map(s => s.trim()).filter(Boolean);
+  const zhRaw = art.translation || "";
+  const zhParts = zhRaw ? (zhRaw.match(/[^。！？]+[。！？]+|[^。！？]+$/g) || [zhRaw]).map(s => s.trim()).filter(Boolean) : [];
+  return enParts.map((en, idx) => ({
+    en,
+    zh: zhParts[idx] || ""
+  }));
 }
 
 function saveStorage() {
@@ -126,12 +132,13 @@ function loadArticle(idx) {
   currentIndex = Number(idx);
   const art = articles[currentIndex];
   document.getElementById("articleTitle").textContent = art.title;
+  const sentences = getArticleSentences(art);
+  const hasInlineZh = sentences.some(s => s.zh);
   const transEl = document.getElementById("articleTranslation");
-  transEl.textContent = (!art.sentences && art.translation) ? art.translation : "";
+  transEl.textContent = (!hasInlineZh && art.translation) ? art.translation : "";
   transEl.style.display = (showTranslation && transEl.textContent) ? "block" : "none";
   document.getElementById("wordBar").style.display = "none";
 
-  const sentences = getArticleSentences(art);
   const container = document.getElementById("articleContent");
   container.innerHTML = "";
 
