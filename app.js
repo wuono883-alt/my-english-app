@@ -32,24 +32,71 @@ function getUSVoice() {
     || voices.find(v => v.lang.startsWith("en"));
 }
 
-function speakText(text) {
-  if (!text) return;
-  window.speechSynthesis.cancel();
-  const utter = new SpeechSynthesisUtterance(text);
+let speechSentences = [];
+let speechIndex = 0;
+let isSpeechPaused = false;
+let isSpeechPlaying = false;
+
+function speakNextSentence() {
+  if (!isSpeechPlaying || isSpeechPaused) return;
+  if (speechIndex >= speechSentences.length) {
+    isSpeechPlaying = false;
+    isSpeechPaused = false;
+    speechIndex = 0;
+    return;
+  }
+  const utter = new SpeechSynthesisUtterance(speechSentences[speechIndex]);
   utter.lang = "en-US";
   const voice = getUSVoice();
   if (voice) utter.voice = voice;
   utter.rate = parseFloat(document.getElementById("rateSelect").value) || 1.0;
+  utter.onend = () => {
+    if (isSpeechPlaying && !isSpeechPaused) {
+      speechIndex++;
+      speakNextSentence();
+    }
+  };
+  utter.onerror = () => {
+    isSpeechPlaying = false;
+    isSpeechPaused = false;
+  };
   window.speechSynthesis.speak(utter);
 }
 
+function speakText(text) {
+  if (!text) return;
+  stopSpeech();
+  const matches = text.match(/[^.!?]+[.!?]+["']?|[^.!?]+$/g) || [text];
+  speechSentences = matches.map(s => s.trim()).filter(Boolean);
+  if (speechSentences.length === 0) return;
+  speechIndex = 0;
+  isSpeechPlaying = true;
+  isSpeechPaused = false;
+  speakNextSentence();
+}
+
 function speakFullArticle() { speakText(articles[currentIndex].content); }
-function togglePause() { window.speechSynthesis.paused ? window.speechSynthesis.resume() : window.speechSynthesis.pause(); }
-function stopSpeech() { window.speechSynthesis.cancel(); }
+function togglePause() {
+  if (!isSpeechPlaying && !isSpeechPaused) return;
+  if (isSpeechPaused) {
+    isSpeechPaused = false;
+    speakNextSentence();
+  } else {
+    isSpeechPaused = true;
+    window.speechSynthesis.cancel();
+  }
+}
+function stopSpeech() {
+  isSpeechPlaying = false;
+  isSpeechPaused = false;
+  speechIndex = 0;
+  speechSentences = [];
+  window.speechSynthesis.cancel();
+}
 function cleanWord(raw) { return raw.replace(/[^a-zA-Z-]/g, "").toLowerCase(); }
 
 function getCambridgeUrl(word) {
-  const h = "https://cambridge.org";
+  const h = "https://dictionary.cambridge.org/zht/";
   return h + encodeURIComponent("詞典") + "/" + encodeURIComponent("英語-漢語-繁體") + "/" + encodeURIComponent(cleanWord(word));
 }
 
@@ -216,7 +263,7 @@ async function runGemini() {
   }
 
   try {
-  const base = "https://generativelanguage." + "https://googleapis.com";
+    const base = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=";
     const res = await fetch(base + encodeURIComponent(apiKey), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
