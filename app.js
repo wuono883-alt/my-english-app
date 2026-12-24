@@ -39,6 +39,49 @@ function getArticleSentences(art) {
   }));
 }
 
+function getSupabaseConfig() {
+  const url = (localStorage.getItem("supabase_url") || "").trim().replace(/\/+$/, "");
+  const key = (localStorage.getItem("supabase_key") || "").trim();
+  return (url && key) ? { url, key } : null;
+}
+
+async function supabaseFetch(path, options = {}) {
+  const cfg = getSupabaseConfig();
+  if (!cfg) return null;
+  const headers = {
+    "apikey": cfg.key,
+    "Authorization": "Bearer " + cfg.key,
+    "Content-Type": "application/json",
+    ...(options.headers || {})
+  };
+  const res = await fetch(`${cfg.url}/rest/v1/${path}`, { ...options, headers });
+  if (!res.ok) throw new Error(`Supabase HTTP ${res.status}`);
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
+}
+
+async function syncFromSupabase() {
+  if (!getSupabaseConfig()) return;
+  try {
+    const [remoteArticles, remoteWords] = await Promise.all([
+      supabaseFetch("english_articles?select=*&order=created_at.desc"),
+      supabaseFetch("english_saved_words?select=*&order=created_at.desc")
+    ]);
+    if (Array.isArray(remoteArticles) && remoteArticles.length > 0) {
+      articles = remoteArticles;
+      currentIndex = 0;
+    }
+    if (Array.isArray(remoteWords)) {
+      savedWords = remoteWords;
+    }
+    saveStorage();
+    renderSelect();
+    loadArticle(0);
+  } catch (err) {
+    console.warn("Supabase 同步載入失敗:", err);
+  }
+}
+
 function saveStorage() {
   localStorage.setItem("en_articles", JSON.stringify(articles));
   localStorage.setItem("en_saved_words", JSON.stringify(savedWords));
@@ -196,9 +239,15 @@ function handleWordClick(token, el) {
 function saveClickedWord() {
   if (!currentSelectedWord) return;
   if (!savedWords.some(w => w.word.toLowerCase() === currentSelectedWord)) {
-    savedWords.unshift({ word: currentSelectedWord, pos: "", phonetic: "", meaning: "（點擊劍橋字典查看詳解）" });
+    const item = { word: currentSelectedWord, pos: "", phonetic: "", meaning: "（點擊劍橋字典查看詳解）" };
+    savedWords.unshift(item);
     saveStorage();
     renderPanels();
+    supabaseFetch("english_saved_words", {
+      method: "POST",
+      headers: { "Prefer": "return=minimal" },
+      body: JSON.stringify(item)
+    }).catch(err => console.warn("Supabase 新增生字失敗:", err));
   }
   alert("已加入生字本：" + currentSelectedWord);
 }
@@ -209,14 +258,24 @@ function addToSaved(idx) {
     savedWords.unshift(item);
     saveStorage();
     renderPanels();
+    supabaseFetch("english_saved_words", {
+      method: "POST",
+      headers: { "Prefer": "return=minimal" },
+      body: JSON.stringify({ word: item.word, pos: item.pos || "", phonetic: item.phonetic || "", meaning: item.meaning || "" })
+    }).catch(err => console.warn("Supabase 新增生字失敗:", err));
   }
   alert("已收錄：" + item.word);
 }
 
 function removeSaved(idx) {
-  savedWords.splice(idx, 1);
+  const [removed] = savedWords.splice(idx, 1);
   saveStorage();
   renderPanels();
+  if (removed && removed.word) {
+    supabaseFetch(`english_saved_words?word=eq.${encodeURIComponent(removed.word)}`, {
+      method: "DELETE"
+    }).catch(err => console.warn("Supabase 刪除生字失敗:", err));
+  }
 }
 
 function renderPanels() {
@@ -270,15 +329,22 @@ function toggleTranslation() {
 }
 
 function openModal(id) {
-  if (id === "settingsModal") document.getElementById("apiKeyInput").value = localStorage.getItem("gemini_api_key") || "";
+  if (id === "settingsModal") {
+    document.getElementById("apiKeyInput").value = localStorage.getItem("gemini_api_key") || "";
+    document.getElementById("supabaseUrlInput").value = localStorage.getItem("supabase_url") || "";
+    document.getElementById("supabaseKeyInput").value = localStorage.getItem("supabase_key") || "";
+  }
   document.getElementById(id).style.display = "flex";
 }
 function closeModal(id) { document.getElementById(id).style.display = "none"; }
 
 function saveApiKey() {
   localStorage.setItem("gemini_api_key", document.getElementById("apiKeyInput").value.trim());
-  alert("Gemini API Key 已儲存！");
+  localStorage.setItem("supabase_url", document.getElementById("supabaseUrlInput").value.trim());
+  localStorage.setItem("supabase_key", document.getElementById("supabaseKeyInput").value.trim());
+  alert("設定已儲存！");
   closeModal("settingsModal");
+  syncFromSupabase();
 }
 
 function toggleAiMode() {
@@ -320,6 +386,17 @@ async function runGemini() {
     articles.unshift(parsed);
     currentIndex = 0;
     saveStorage(); renderSelect(); loadArticle(0); closeModal("aiModal");
+    supabaseFetch("english_articles", {
+      method: "POST",
+      headers: { "Prefer": "return=minimal" },
+      body: JSON.stringify({
+        id: parsed.id,
+        title: parsed.title,
+        sentences: parsed.sentences,
+        vocab: parsed.vocab || [],
+        grammar: parsed.grammar || []
+      })
+    }).catch(err => console.warn("Supabase 新增文章失敗:", err));
   } catch (err) {
     alert("生成失敗：" + err.message);
   } finally {
@@ -330,9 +407,14 @@ async function runGemini() {
 function deleteCurrentArticle() {
   if (articles.length <= 1) { alert("至少需保留一篇範例文章！"); return; }
   if (!confirm("確定刪除此文章？")) return;
-  articles.splice(currentIndex, 1);
+  const [removed] = articles.splice(currentIndex, 1);
   currentIndex = 0;
   saveStorage(); renderSelect(); loadArticle(0);
+  if (removed && removed.id) {
+    supabaseFetch(`english_articles?id=eq.${encodeURIComponent(removed.id)}`, {
+      method: "DELETE"
+    }).catch(err => console.warn("Supabase 刪除文章失敗:", err));
+  }
 }
 
 function exportData() {
@@ -362,4 +444,5 @@ function importData(e) {
 window.speechSynthesis.onvoiceschanged = () => getUSVoice();
 renderSelect();
 loadArticle(0);
+syncFromSupabase();
 
