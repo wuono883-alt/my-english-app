@@ -1,8 +1,11 @@
 const defaultArticle = {
   id: "demo-1",
   title: "The Power of Micro-Habits",
-  content: "Many people believe that transforming their lives requires massive effort. However, building small, consistent habits often leads to remarkable progress over time. When you focus on improving by just one percent each day, the compound effect works in your favor.",
-  translation: "許多人認為改變生活需要付出巨大的努力。然而，建立微小且持續的習慣，隨著時間推移往往能帶來顯著的進步。當你專注於每天只進步百分之一時，複利效應就會對你產生有利的影響。",
+  sentences: [
+    { en: "Many people believe that transforming their lives requires massive effort.", zh: "許多人認為改變生活需要付出巨大的努力。" },
+    { en: "However, building small, consistent habits often leads to remarkable progress over time.", zh: "然而，建立微小且持續的習慣，隨著時間推移往往能帶來顯著的進步。" },
+    { en: "When you focus on improving by just one percent each day, the compound effect works in your favor.", zh: "當你專注於每天只進步百分之一時，複利效應就會對你產生有利的影響。" }
+  ],
   vocab: [
     { word: "transform", pos: "v.", phonetic: "/trænsˈfɔːrm/", meaning: "徹底改變、轉變" },
     { word: "consistent", pos: "adj.", phonetic: "/kənˈsɪs.tənt/", meaning: "持續的、一致的" },
@@ -19,6 +22,16 @@ let articles = JSON.parse(localStorage.getItem("en_articles")) || [defaultArticl
 let savedWords = JSON.parse(localStorage.getItem("en_saved_words")) || [];
 let currentIndex = 0;
 let currentSelectedWord = "";
+let showTranslation = true;
+
+function getArticleSentences(art) {
+  if (Array.isArray(art.sentences) && art.sentences.length > 0) {
+    return art.sentences;
+  }
+  const raw = art.content || "";
+  const parts = raw.match(/[^.!?]+[.!?]+["']?|[^.!?]+$/g) || [raw];
+  return parts.map(s => ({ en: s.trim(), zh: "" })).filter(s => s.en);
+}
 
 function saveStorage() {
   localStorage.setItem("en_articles", JSON.stringify(articles));
@@ -75,7 +88,10 @@ function speakText(text) {
   speakNextSentence();
 }
 
-function speakFullArticle() { speakText(articles[currentIndex].content); }
+function speakFullArticle() {
+  const text = getArticleSentences(articles[currentIndex]).map(s => s.en).join(" ");
+  speakText(text);
+}
 function togglePause() {
   if (!isSpeechPlaying && !isSpeechPaused) return;
   if (isSpeechPaused) {
@@ -110,33 +126,53 @@ function loadArticle(idx) {
   currentIndex = Number(idx);
   const art = articles[currentIndex];
   document.getElementById("articleTitle").textContent = art.title;
-  document.getElementById("articleTranslation").textContent = art.translation || "";
-  document.getElementById("articleTranslation").style.display = "none";
+  const transEl = document.getElementById("articleTranslation");
+  transEl.textContent = (!art.sentences && art.translation) ? art.translation : "";
+  transEl.style.display = (showTranslation && transEl.textContent) ? "block" : "none";
   document.getElementById("wordBar").style.display = "none";
 
-  const sentences = art.content.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [art.content];
+  const sentences = getArticleSentences(art);
   const container = document.getElementById("articleContent");
   container.innerHTML = "";
 
-  sentences.forEach(s => {
+  sentences.forEach(item => {
     const div = document.createElement("div");
     div.className = "sentence";
     const playBtn = document.createElement("span");
     playBtn.className = "sentence-play";
     playBtn.textContent = "🔊";
-    playBtn.onclick = () => speakText(s.trim());
+    playBtn.onclick = () => speakText(item.en);
     div.appendChild(playBtn);
 
-    s.trim().split(/\s+/).forEach(token => {
+    item.en.trim().split(/\s+/).forEach(token => {
       const span = document.createElement("span");
       span.className = "word";
       span.textContent = token + " ";
       span.onclick = () => handleWordClick(token, span);
       div.appendChild(span);
     });
+
+    if (item.zh) {
+      const zhDiv = document.createElement("div");
+      zhDiv.className = "sentence-zh";
+      zhDiv.textContent = item.zh;
+      zhDiv.style.display = showTranslation ? "block" : "none";
+      div.appendChild(zhDiv);
+    }
     container.appendChild(div);
   });
   renderPanels();
+}
+
+function toggleTranslation() {
+  showTranslation = !showTranslation;
+  document.querySelectorAll(".sentence-zh").forEach(el => {
+    el.style.display = showTranslation ? "block" : "none";
+  });
+  const transEl = document.getElementById("articleTranslation");
+  if (transEl && transEl.textContent) {
+    transEl.style.display = showTranslation ? "block" : "none";
+  }
 }
 function handleWordClick(token, el) {
   const clean = cleanWord(token);
@@ -255,11 +291,11 @@ async function runGemini() {
   if (mode === "generate") {
     const words = document.getElementById("targetWords").value.trim();
     const topic = document.getElementById("articleTopic").value.trim() || "日常生活";
-    prompt = `請用美式英文寫一篇約 150-180 字的短文，主題為「${topic}」，融入目標單字：${words}。嚴格只回傳純 JSON（無 markdown 標記）：{"title":"英文標題","content":"英文短文","translation":"繁體中文翻譯","vocab":[{"word":"單字","pos":"詞性","phonetic":"音標","meaning":"繁體中文解釋"}],"grammar":[{"sentence":"重點句子","explanation":"繁體中文文法白話解析"}]}`;
+    prompt = `請用美式英文寫一篇約 150-180 字的短文，主題為「${topic}」，融入目標單字：${words}。嚴格只回傳純 JSON（無 markdown 標記）：{"title":"英文標題","sentences":[{"en":"英文句子","zh":"對應繁體中文翻譯"}],"vocab":[{"word":"單字","pos":"詞性","phonetic":"音標","meaning":"繁體中文解釋"}],"grammar":[{"sentence":"重點句子","explanation":"繁體中文文法白話解析"}]}`;
   } else {
     const raw = document.getElementById("rawArticle").value.trim();
     if (!raw) { alert("請貼上英文文章"); btn.disabled = false; btn.textContent = "開始生成"; return; }
-    prompt = `分析以下英文文章，挑出 5-8 個重點單字與 2-3 個核心文法句型，嚴格只回傳純 JSON（無 markdown 標記）：{"title":"英文標題","content":${JSON.stringify(raw)},"translation":"繁體中文翻譯","vocab":[{"word":"單字","pos":"詞性","phonetic":"音標","meaning":"繁體中文解釋"}],"grammar":[{"sentence":"重點句子","explanation":"繁體中文文法白話解析"}]}`;
+    prompt = `分析以下英文文章，將文章拆分為逐句中英對照 sentences 陣列，並挑出 5-8 個重點單字與 2-3 個核心文法句型。嚴格只回傳純 JSON（無 markdown 標記）：{"title":"英文標題","sentences":[{"en":"英文句子","zh":"對應繁體中文翻譯"}],"vocab":[{"word":"單字","pos":"詞性","phonetic":"音標","meaning":"繁體中文解釋"}],"grammar":[{"sentence":"重點句子","explanation":"繁體中文文法白話解析"}]}。文章內容：${JSON.stringify(raw)}`;
   }
 
   try {
